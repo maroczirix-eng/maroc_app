@@ -5,6 +5,8 @@
 <title>بيانات أعضاء مجتمع</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b6b57">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%87%B2%F0%9F%87%A6%3C/text%3E%3C/svg%3E">
@@ -127,7 +129,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:13px;font-weight:700;c
 <label class="sf"><svg class="i"><use href="#sh"/></svg><input id="qa" placeholder="ابحث عن مشرف" autocomplete="off"></label>
 </div>
 <div class="panel"><h2><span><svg class="i"><use href="#p"/></svg>تسجيل عضو جديد</span></h2>
-<div class="meta"><span>المشرف: <b id="myn">—</b></span><button class="gh" id="out">خروج</button></div>
+<div class="meta"><span>المشرف: <b id="myn">—</b></span><span style="display:flex;gap:6px"><button class="gh" id="uidb">معرّف حسابي</button><button class="gh" id="out">خروج</button></span></div>
 <label for="nm">اسم العضو (اختياري)</label><input id="nm" maxlength="40" autocomplete="off" placeholder="الاسم أو اللقب">
 <label for="ph">رقم هاتف العضو الجديد</label><input id="ph" type="tel" inputmode="tel" dir="ltr" autocomplete="off" placeholder="+212 6XX XXX XXX">
 <div class="meta" id="pv"></div>
@@ -143,7 +145,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:13px;font-weight:700;c
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
 import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged,deleteUser} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
-import {initializeFirestore,getFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,writeBatch,setDoc,deleteDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+import {initializeFirestore,getFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,writeBatch,setDoc,getDoc,deleteDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
 
 const cfg={apiKey:"AIzaSyBxA2O0Bl3f4yHYAzUcQB1yeE1VP-_ZYCw",authDomain:"maroc-members.firebaseapp.com",projectId:"maroc-members",storageBucket:"maroc-members.firebasestorage.app",messagingSenderId:"931997395198",appId:"1:931997395198:web:00b47439ccdf5a403fddaf"};
 const app=initializeApp(cfg),auth=getAuth(app);
@@ -173,11 +175,11 @@ function pinfo(d){
 }
 const infoLine=o=>{const a=[];if(o.type)a.push(o.type);if(o.valid===true)a.push("رقم صالح ✓");if(o.valid===false)a.push("رقم غير صالح ✗");return esc(a.join(" · "))};
 
-/* manifest */
-try{const mf={name:"بيانات أعضاء مجتمع",short_name:"MAROC",start_url:location.href,display:"standalone",background_color:"#0b1513",theme_color:"#0b6b57"};const l=document.createElement("link");l.rel="manifest";l.href=URL.createObjectURL(new Blob([JSON.stringify(mf)],{type:"application/manifest+json"}));document.head.appendChild(l)}catch(e){}
+/* service worker */
+if("serviceWorker" in navigator){addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
 
 /* state */
-let uid=null,booted=null,holdApp=false,admins={},members=[],fresh={},shown=40,shownA=30,openA={},unsubs=[],mbase=false,abase=false,tm=null,skind="sync";
+let isOwner=false,rmArm={id:null,ts:0},uid=null,booted=null,holdApp=false,admins={},members=[],fresh={},shown=40,shownA=30,openA={},unsubs=[],mbase=false,abase=false,tm=null,skind="sync";
 const aname=id=>(admins[id]&&admins[id].name)||"مشرف";
 
 /* status, toasts, clock */
@@ -224,13 +226,21 @@ $("pwk").onchange=()=>{$("pwg").disabled=!$("pwk").checked};
 $("pwg").onclick=()=>{holdApp=false;$("fP").hidden=true;document.querySelector(".tabs").hidden=false;tab(false);$("pwv").textContent="";if(auth.currentUser)boot(auth.currentUser)};
 $("out").onclick=()=>{if(confirm2.arm){signOut(auth)}else{confirm2.arm=1;$("out").textContent="تأكيد الخروج؟";setTimeout(()=>{confirm2.arm=0;$("out").textContent="خروج"},3000)}};
 const confirm2={arm:0};
+$("uidb").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(uid).then(()=>toast("تم نسخ معرّف حسابك"),()=>toast(uid))};
+$("adm").onclick=ev=>{
+ const t=ev.target.closest("button[data-rm]");if(!t)return;ev.preventDefault();
+ const id=t.dataset.rm;
+ if(rmArm.id===id&&Date.now()-rmArm.ts<3000){rmArm={id:null,ts:0};deleteDoc(doc(db,"admins",id)).then(()=>toast("تم حذف المشرف")).catch(()=>toast("تعذّر الحذف"))}
+ else{rmArm={id,ts:Date.now()};board();setTimeout(board,3100)}
+};
 
 onAuthStateChanged(auth,u=>{if(holdApp)return;if(u)boot(u);else leave()});
-function leave(){unsubs.forEach(f=>f());unsubs=[];booted=null;uid=null;admins={};members=[];mbase=abase=false;$("main").hidden=true;$("auth").hidden=false;$("lp").value=""}
+function leave(){isOwner=false;unsubs.forEach(f=>f());unsubs=[];booted=null;uid=null;admins={};members=[];mbase=abase=false;$("main").hidden=true;$("auth").hidden=false;$("lp").value=""}
 
 /* data */
 function boot(u){
  if(booted===u.uid)return;booted=u.uid;uid=u.uid;$("auth").hidden=true;$("main").hidden=false;setStatus("sync");
+ getDoc(doc(db,"owners",uid)).then(s=>{isOwner=s.exists();sched()}).catch(()=>{});
  unsubs.push(onSnapshot(collection(db,"admins"),{includeMetadataChanges:true},s=>{
   if(abase)s.docChanges().forEach(c=>{if(c.type==="added"&&c.doc.id!==uid&&!c.doc.metadata.hasPendingWrites)toast("🛡 انضم مشرف جديد: "+((c.doc.data()||{}).name||"مشرف"))});
   if(!s.metadata.fromCache){abase=true;setStatus(navigator.onLine?"ok":"off")}
@@ -243,7 +253,7 @@ function boot(u){
  },e=>{if(e.code!=="permission-denied")setStatus("err")}));
 }
 function sched(){if(tm)return;tm=setTimeout(()=>{tm=null;draw()},120)}
-function draw(){stats();board();list();$("myn").textContent=aname(uid)}
+function draw(){stats();board();list();$("myn").textContent=aname(uid)+(isOwner?" 👑 مالك":"")}
 function stats(){
  const t=day(Date.now());
  $("sT").textContent=members.length;$("sD").textContent=members.filter(m=>day(m.at)===t).length;
@@ -258,7 +268,7 @@ function board(){
  h+=ids.slice(0,shownA).map((x,i)=>{
   const td=x.l.filter(m=>day(m.at)===t).length,pc=tot?Math.round(x.l.length/tot*100):0;
   let ch=x.l.slice(0,300).map(m=>'<span class="chip">'+esc(m.name)+'</span>').join("");if(x.l.length>300)ch+='<span class="chip">+'+(x.l.length-300)+'</span>';
-  return'<details class="ad" data-a="'+esc(x.id)+'"'+(openA[x.id]?' open':'')+'><summary><span>'+(!q&&md[i]||"•")+'</span><span class="an">'+esc(aname(x.id))+(x.id===uid?' (أنت)':'')+'</span><span class="cn">'+x.l.length+'</span></summary><div class="bar"><i style="width:'+pc+'%"></i></div><div class="sb">'+pc+'% من الإجمالي · اليوم: '+td+'</div><div class="chips">'+(ch||'<span class="sb">لم يسجّل أحداً بعد</span>')+'</div></details>';
+  return'<details class="ad" data-a="'+esc(x.id)+'"'+(openA[x.id]?' open':'')+'><summary><span>'+(!q&&md[i]||"•")+'</span><span class="an">'+esc(aname(x.id))+(x.id===uid?' (أنت)':'')+'</span><span class="cn">'+x.l.length+'</span></summary><div class="bar"><i style="width:'+pc+'%"></i></div><div class="sb">'+pc+'% من الإجمالي · اليوم: '+td+'</div>'+(isOwner&&x.id!==uid?'<button class="gh" data-rm="'+esc(x.id)+'" style="color:var(--bad);margin-bottom:10px">'+ic("t")+(rmArm.id===x.id&&Date.now()-rmArm.ts<3000?' تأكيد حذف المشرف؟':' حذف المشرف')+'</button>':'')+'<div class="chips">'+(ch||'<span class="sb">لم يسجّل أحداً بعد</span>')+'</div></details>';
  }).join("")||'<div class="empty">'+(q?"لا يوجد مشرف بهذا الاسم":"لا يوجد مشرفون بعد")+'</div>';
  if(ids.length>shownA)h+='<div style="text-align:center;margin-top:12px"><button class="gh" id="moreA">عرض المزيد ('+(ids.length-shownA)+')</button></div>';
  e.innerHTML=h+'</div>';
@@ -273,7 +283,7 @@ function list(){
  h+=a.slice(0,shown).map(m=>{
   const pi=pinfo(m.id),c=pi.c,own=m.admin===uid,ini=esc((m.name.replace(/^\+/,"")[0]||"#").toUpperCase()),nw=fresh[m.id]&&now-fresh[m.id]<10000;
   return'<div class="row'+(own?' me':'')+(nw?' new':'')+'"><div class="av">'+ini+'<i>'+c[1]+'</i></div><div class="bd"><div class="nm">'+esc(m.name)+'</div><div class="ph">'+esc(pi.intl)+' · '+esc(c[0])+'</div><div class="inf">'+infoLine(pi)+'</div><div class="tm">'+fmt(m.at)+'</div><span class="by">'+ic("sh")+' '+esc(aname(m.admin))+'</span></div>'+
-  '<div class="ac"><span class="cd">'+esc(m.code)+'</span><div><button class="gh" data-c="'+esc(m.code)+'" aria-label="نسخ الكود">'+ic("cp")+'</button><a class="gh" href="https://wa.me/'+esc(m.id)+'" target="_blank" rel="noopener" aria-label="واتساب">'+ic("w")+'</a>'+(own?'<button class="gh" data-d="'+esc(m.id)+'" style="color:var(--bad)" aria-label="حذف">'+ic("t")+'</button>':'')+'</div></div></div>';
+  '<div class="ac"><span class="cd">'+esc(m.code)+'</span><div><button class="gh" data-c="'+esc(m.code)+'" aria-label="نسخ الكود">'+ic("cp")+'</button><a class="gh" href="https://wa.me/'+esc(m.id)+'" target="_blank" rel="noopener" aria-label="واتساب">'+ic("w")+'</a>'+(own||isOwner?'<button class="gh" data-d="'+esc(m.id)+'" style="color:var(--bad)" aria-label="حذف">'+ic("t")+'</button>':'')+'</div></div></div>';
  }).join("")||'<div class="empty">'+(members.length?"لا توجد نتائج":"لا يوجد أعضاء بعد")+'</div>';
  if(a.length>shown)h+='<div style="text-align:center;margin-top:12px"><button class="gh" id="more">عرض المزيد ('+(a.length-shown)+')</button></div>';
  e.innerHTML=h+'</div>';
